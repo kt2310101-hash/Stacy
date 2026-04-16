@@ -1,0 +1,367 @@
+import { useState, useEffect } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import { motion } from "framer-motion";
+
+interface MoodEntry {
+  mood: string;
+  date: string;
+}
+
+export default function App() {
+  const [topic, setTopic] = useState("");
+  const [affirmation, setAffirmation] = useState("");
+  const [theme, setTheme] = useState("soft");
+  const [moodLog, setMoodLog] = useState<MoodEntry[]>([]);
+  const [currentMood, setCurrentMood] = useState("");
+  const [darkMode, setDarkMode] = useState(false);
+  const [audioUrl, setAudioUrl] = useState("");
+  const [isGeneratingAffirmation, setIsGeneratingAffirmation] = useState(false);
+  const [isGeneratingSong, setIsGeneratingSong] = useState(false);
+  const [error, setError] = useState("");
+
+  const emojis = ["😀", "😐", "😢", "😡", "😍"];
+
+  // ✅ Load saved moods on mount
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("moods") || "[]");
+      setMoodLog(Array.isArray(saved) ? saved : []);
+    } catch (err) {
+      console.error("Failed to load moods:", err);
+      setMoodLog([]);
+    }
+  }, []);
+
+  // ✅ Cleanup audio URL on unmount
+  useEffect(() => {
+    return () => {
+      if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
+      }
+    };
+  }, [audioUrl]);
+
+  // ✅ Generate affirmation with theme
+  const generateAffirmation = async () => {
+    setError("");
+
+    if (!topic.trim()) {
+      setError("Please enter a topic for your affirmation");
+      return;
+    }
+
+    setIsGeneratingAffirmation(true);
+
+    try {
+      const res = await fetch("/api/affirmation", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ topic, theme }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`API error: ${res.statusText}`);
+      }
+
+      const data = await res.json();
+      setAffirmation(data.text || "");
+    } catch (err) {
+      console.error("Error generating affirmation:", err);
+      setError("Failed to generate affirmation. Please try again.");
+      setAffirmation("");
+    } finally {
+      setIsGeneratingAffirmation(false);
+    }
+  };
+
+  // ✅ Generate voice/song
+  const generateSong = async () => {
+    setError("");
+
+    if (!affirmation.trim()) {
+      setError("Please generate an affirmation first");
+      return;
+    }
+
+    setIsGeneratingSong(true);
+
+    try {
+      const res = await fetch("/api/voice", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text: affirmation, theme }),
+      });
+
+      if (!res.ok) {
+        throw new Error(`API error: ${res.statusText}`);
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+
+      // Revoke old URL if exists
+      if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
+      }
+
+      setAudioUrl(url);
+    } catch (err) {
+      console.error("Error generating song:", err);
+      setError("Failed to generate voice. Please try again.");
+    } finally {
+      setIsGeneratingSong(false);
+    }
+  };
+
+  // ✅ Add mood to log
+  const addMood = () => {
+    setError("");
+
+    if (!currentMood) {
+      setError("Please select a mood");
+      return;
+    }
+
+    const newEntry: MoodEntry = {
+      mood: currentMood,
+      date: new Date().toLocaleDateString(),
+    };
+
+    const updated = [...moodLog, newEntry];
+    setMoodLog(updated);
+
+    try {
+      localStorage.setItem("moods", JSON.stringify(updated));
+      setCurrentMood("");
+    } catch (err) {
+      console.error("Failed to save mood:", err);
+      setError("Failed to save mood. Please try again.");
+    }
+  };
+
+  return (
+    <div
+      className={`min-h-screen p-4 transition-colors duration-300 ${
+        darkMode ? "bg-gray-900 text-white" : "bg-gray-50 text-gray-900"
+      }`}
+    >
+      <div className="max-w-2xl mx-auto">
+        {/* Header */}
+        <div className="flex justify-between items-center mb-6">
+          <h1 className="text-3xl font-bold">✨ AI Affirmation Song</h1>
+          <Button
+            onClick={() => setDarkMode(!darkMode)}
+            variant="outline"
+            className="ml-2"
+          >
+            {darkMode ? "☀️ Light" : "🌙 Dark"}
+          </Button>
+        </div>
+
+        {/* Error Message */}
+        {error && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-lg"
+          >
+            {error}
+          </motion.div>
+        )}
+
+        {/* 🔹 AFFIRMATION GENERATOR */}
+        <Card className={`mb-6 ${darkMode ? "bg-gray-800 border-gray-700" : ""}`}>
+          <CardContent className="p-6">
+            <h2 className="text-2xl font-semibold mb-4">Create Affirmation</h2>
+
+            {/* Topic Input */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium mb-2">
+                Topic (confidence, healing, etc.)
+              </label>
+              <Input
+                placeholder="Enter topic..."
+                value={topic}
+                onChange={(e) => {
+                  setTopic(e.target.value);
+                  setError("");
+                }}
+                disabled={isGeneratingAffirmation}
+                className={darkMode ? "bg-gray-700 border-gray-600" : ""}
+              />
+            </div>
+
+            {/* Theme Select */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium mb-2">Theme</label>
+              <Select
+                value={theme}
+                onValueChange={(value) => {
+                  setTheme(value);
+                  setError("");
+                }}
+                disabled={isGeneratingAffirmation}
+              >
+                <SelectTrigger className={darkMode ? "bg-gray-700 border-gray-600" : ""}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className={darkMode ? "bg-gray-700" : ""}>
+                  <SelectItem value="soft">🌸 Soft</SelectItem>
+                  <SelectItem value="electric">⚡ Electric</SelectItem>
+                  <SelectItem value="whimsy">✨ Whimsy</SelectItem>
+                  <SelectItem value="calm">🧘 Calm</SelectItem>
+                  <SelectItem value="hiphop">🎤 Hip Hop</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Generate Affirmation Button */}
+            <Button
+              onClick={generateAffirmation}
+              disabled={isGeneratingAffirmation}
+              className="w-full mb-4"
+            >
+              {isGeneratingAffirmation ? "Generating... ⏳" : "Generate AI Affirmation"}
+            </Button>
+
+            {/* Affirmation Display */}
+            {affirmation && (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+              >
+                <label className="block text-sm font-medium mb-2">
+                  Your Affirmation
+                </label>
+                <Textarea
+                  value={affirmation}
+                  readOnly
+                  className={`mb-4 ${darkMode ? "bg-gray-700 border-gray-600" : ""}`}
+                  rows={4}
+                />
+
+                {/* Generate Song Button */}
+                <Button
+                  onClick={generateSong}
+                  disabled={isGeneratingSong}
+                  className="w-full mb-4"
+                  variant="secondary"
+                >
+                  {isGeneratingSong ? "Generating Voice... ⏳" : "🎵 Generate Song Voice"}
+                </Button>
+
+                {/* Audio Player */}
+                {audioUrl && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className={`p-4 rounded-lg ${
+                      darkMode ? "bg-gray-700" : "bg-gray-100"
+                    }`}
+                  >
+                    <p className="text-sm font-medium mb-2">Your Affirmation Song</p>
+                    <audio controls className="w-full">
+                      <source src={audioUrl} type="audio/mpeg" />
+                      Your browser does not support the audio element.
+                    </audio>
+                  </motion.div>
+                )}
+              </motion.div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* 🔹 MOOD TRACKER */}
+        <Card className={darkMode ? "bg-gray-800 border-gray-700" : ""}>
+          <CardContent className="p-6">
+            <h2 className="text-2xl font-semibold mb-4">Daily Mood Tracker</h2>
+
+            {/* Emoji Selector */}
+            <div className="mb-4">
+              <p className="text-sm font-medium mb-3">How are you feeling?</p>
+              <div className="flex gap-3 text-4xl">
+                {emojis.map((emoji) => (
+                  <motion.button
+                    key={emoji}
+                    onClick={() => {
+                      setCurrentMood(emoji);
+                      setError("");
+                    }}
+                    whileHover={{ scale: 1.2 }}
+                    whileTap={{ scale: 0.95 }}
+                    className={`p-2 rounded-lg transition-colors ${
+                      currentMood === emoji
+                        ? darkMode
+                          ? "bg-blue-600"
+                          : "bg-blue-100"
+                        : darkMode
+                        ? "hover:bg-gray-700"
+                        : "hover:bg-gray-200"
+                    }`}
+                  >
+                    {emoji}
+                  </motion.button>
+                ))}
+              </div>
+            </div>
+
+            {/* Save Mood Button */}
+            <Button
+              onClick={addMood}
+              disabled={!currentMood}
+              className="w-full mb-6"
+              variant="secondary"
+            >
+              Save Mood
+            </Button>
+
+            {/* Mood Log */}
+            {moodLog.length > 0 && (
+              <div>
+                <h3 className="font-semibold mb-3">Mood History</h3>
+                <div className={`rounded-lg ${darkMode ? "bg-gray-700" : "bg-gray-100"}`}>
+                  {moodLog.map((entry, index) => (
+                    <motion.div
+                      key={index}
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: index * 0.05 }}
+                      className={`flex justify-between items-center p-3 ${
+                        index !== moodLog.length - 1
+                          ? `border-b ${darkMode ? "border-gray-600" : "border-gray-200"}`
+                          : ""
+                      }`}
+                    >
+                      <span className="text-sm">{entry.date}</span>
+                      <span className="text-2xl">{entry.mood}</span>
+                    </motion.div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {moodLog.length === 0 && (
+              <p className={`text-center py-8 ${darkMode ? "text-gray-400" : "text-gray-500"}`}>
+                No moods logged yet. Start tracking your daily mood! 🌟
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
